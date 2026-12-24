@@ -9,7 +9,7 @@ from numba import vectorize, guvectorize
 from numba.np.ufunc import PyUFunc_One
 from numba.np.ufunc.dufunc import DUFunc as UFuncBuilder
 from numba.tests.support import tag, TestCase
-from numba.core import config
+from numba.core import config, types
 
 
 class TestUfuncBuilding(TestCase):
@@ -318,6 +318,70 @@ class TestVectorizeDecor(TestCase):
         with self.assertRaises(ValueError) as raises:
             guvectorize(sigs, "(x,y),(x,y),(x,y)->")(guadd)
         # (error message depends on Numpy version)
+
+    def test_guvectorize_rejects_non_any_array_layout(self):
+        # Regression test for issue #9423: gufunc signatures must use 'A'
+        # layout because NumPy passes strided/broadcast arrays.
+        def copy_1d(arr, out):
+            for i in range(len(arr)):
+                out[i] = arr[i]
+
+        def copy_2d(arr, out):
+            for i in range(arr.shape[0]):
+                for j in range(arr.shape[1]):
+                    out[i, j] = arr[i, j]
+
+        invalid_1d_sigs = [
+            "void(int64[::1], int64[:])",
+            "void(int64[:], int64[::1])",
+            types.void(
+                types.Array(types.int64, 1, 'C', readonly=True),
+                types.int64[:],
+            ),
+        ]
+        for sig in invalid_1d_sigs:
+            for kwargs in (
+                {"target": "cpu"},
+                {"target": "parallel"},
+                {"forceobj": True},
+            ):
+                with self.subTest(sig=sig, kwargs=kwargs):
+                    with self.assertRaises(TypeError) as raises:
+                        guvectorize([sig], "(n)->(n)", **kwargs)(copy_1d)
+                    self.assertIn("layout 'C'", str(raises.exception))
+
+        invalid_2d_sigs = [
+            ("void(int64[:, ::1], int64[:, :])", "layout 'C'"),
+            ("void(int64[::1, :], int64[:, :])", "layout 'F'"),
+            ("void(int64[:, :], int64[:, ::1])", "layout 'C'"),
+            ("void(int64[:, :], int64[::1, :])", "layout 'F'"),
+        ]
+        for sig, expected_msg in invalid_2d_sigs:
+            with self.subTest(sig=sig):
+                with self.assertRaises(TypeError) as raises:
+                    guvectorize([sig], "(m,n)->(m,n)")(copy_2d)
+                self.assertIn(expected_msg, str(raises.exception))
+
+        # Valid 'A' layout handles broadcast and non-contiguous arrays safely.
+        gufunc = guvectorize(["void(int64[:], int64[:])"], "(n)->(n)")(copy_1d)
+        bcast = np.broadcast_to(np.array([4], dtype=np.int64), (3,))
+        self.assertPreciseEqual(gufunc(bcast), np.array([4, 4, 4],
+                                                        dtype=np.int64))
+        strided = np.arange(10, dtype=np.int64)[::2]
+        self.assertPreciseEqual(gufunc(strided), strided.copy())
+
+    def test_vectorize_rejects_non_any_array_layout(self):
+        # Regression test for issue #9423: ufunc signatures also reject
+        # non-'A' Array types.
+        def first(x):
+            return x[0]
+
+        for sig in ("int64(int64[::1])", "int64[::1](int64)"):
+            for target in ("cpu", "parallel"):
+                with self.subTest(sig=sig, target=target):
+                    with self.assertRaises(TypeError) as raises:
+                        vectorize([sig], target=target)(first)
+                    self.assertIn("layout 'C'", str(raises.exception))
 
 
 class NEP13Array:

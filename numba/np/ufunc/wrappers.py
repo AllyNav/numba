@@ -397,6 +397,17 @@ class _GufuncWrapper(object):
         step_offset = len(self.sin) + len(self.sout)
         for i, (typ, sym) in enumerate(zip(self.signature.args,
                                            self.sin + self.sout)):
+            if (
+                not self.is_parfors
+                and isinstance(typ, types.Array)
+                and not isinstance(typ, types.NestedArray)
+                and typ.layout != 'A'
+            ):
+                raise TypeError(
+                    f"Array type {typ} with layout {typ.layout!r} is not "
+                    "supported in gufunc signatures. Only 'A' (any/strided) "
+                    "layout is supported because NumPy passes strided arrays."
+                )
             ary = GUArrayArg(self.context, builder, arg_args,
                              arg_steps, i, step_offset, typ, sym, sym_dim)
             step_offset += len(sym)

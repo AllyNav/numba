@@ -155,7 +155,7 @@ class TestDeprecation(TestCase):
         # does not warn on compilation.
         with _catch_numba_deprecation_warnings() as w:
 
-            @guvectorize('void(float64[::1], float64[::1])', '(n)->(n)')
+            @guvectorize('void(float64[:], float64[:])', '(n)->(n)')
             def bar(a, b):
                 a += 1
 
@@ -167,7 +167,7 @@ class TestDeprecation(TestCase):
         # not warn.
         with _catch_numba_deprecation_warnings() as w:
 
-            @guvectorize('void(float64[::1], float64[::1])', '(n)->(n)',
+            @guvectorize('void(float64[:], float64[:])', '(n)->(n)',
                          forceobj=True)
             def bar(a, b):
                 object()
@@ -181,7 +181,7 @@ class TestDeprecation(TestCase):
         # nopython mode compilation does not warn.
         with _catch_numba_deprecation_warnings() as w:
 
-            @guvectorize('void(float64[::1], float64[::1])', '(n)->(n)',
+            @guvectorize('void(float64[:], float64[:])', '(n)->(n)',
                          target='parallel')
             def bar(a, b):
                 a += 1
@@ -196,7 +196,7 @@ class TestDeprecation(TestCase):
 
             # This compiles somewhat surprisingly for the parallel target using
             # object mode?!
-            @guvectorize('void(float64[::1], float64[::1])', '(n)->(n)',
+            @guvectorize('void(float64[:], float64[:])', '(n)->(n)',
                          target='parallel', forceobj=True)
             def bar(a, b):
                 object()

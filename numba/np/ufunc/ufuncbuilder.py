@@ -175,11 +175,32 @@ dispatcher_registry[target_registry['npyufunc']] = UFuncDispatcher
 
 # Utility functions
 
+def _check_ufunc_array_layout(args, return_type):
+    """Validate that any Array type in a ufunc/gufunc signature uses 'A' layout.
+
+    NumPy ufunc/gufunc loops pass strided arrays, so assuming a contiguous
+    layout ('C' or 'F') in the kernel signature can cause out-of-bounds memory
+    accesses when called with non-contiguous or broadcast arrays.
+    """
+    for ty in (*args, return_type):
+        if (
+            isinstance(ty, types.Array)
+            and not isinstance(ty, types.NestedArray)
+            and ty.layout != 'A'
+        ):
+            raise TypeError(
+                f"Array type {ty} with layout {ty.layout!r} is not supported "
+                "in ufunc/gufunc signatures. Only 'A' (any/strided) layout is "
+                "supported because NumPy passes strided arrays."
+            )
+
+
 def _compile_element_wise_function(nb_func, targetoptions, sig):
     # Do compilation
     # Return CompileResult to test
-    cres = nb_func.compile(sig, **targetoptions)
     args, return_type = sigutils.normalize_signature(sig)
+    _check_ufunc_array_layout(args, return_type)
+    cres = nb_func.compile(sig, **targetoptions)
     return cres, args, return_type
 
 
